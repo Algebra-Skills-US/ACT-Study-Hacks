@@ -39,6 +39,8 @@
             contain: content;
             touch-action: manipulation;
             -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            -webkit-user-select: none;
         }
 
         /* High-Performance Custom Scrollbar for Chrome OS Trackpads */
@@ -173,7 +175,7 @@
         }
 
         .select-wrapper::after {
-            content: "▼";
+            content: "v";
             font-size: 0.65rem;
             color: var(--accent-blue);
             position: absolute;
@@ -677,6 +679,102 @@
             display: none;
         }
     </style>
+
+    <!-- Cloud Persistence Module -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'algebra-tools-us';
+
+        async function initCloudStorage() {
+            if (typeof __firebase_config === 'undefined') {
+                console.log("Cloud persistence config unavailable. Running in session mode.");
+                return;
+            }
+            try {
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                onAuthStateChanged(auth, (user) => {
+                    currentUser = user;
+                    if (user) {
+                        subscribeSavedEmbeds();
+                    }
+                });
+            } catch(e) {
+                console.warn("Cloud persistence setup skipped:", e);
+            }
+        }
+
+        function subscribeSavedEmbeds() {
+            if (!db || !currentUser) return;
+            const userId = currentUser.uid;
+            // RULE 1 - Strict Path for private user custom embeds
+            const userEmbedsRef = collection(db, 'artifacts', appId, 'users', userId, 'custom_embeds');
+
+            onSnapshot(userEmbedsRef, (snapshot) => {
+                const savedItems = [];
+                snapshot.forEach((docSnap) => {
+                    const data = docSnap.data();
+                    if (data && data.title && data.url) {
+                        savedItems.push({
+                            id: docSnap.id,
+                            name: data.title,
+                            servers: [{ name: "Saved Link", url: data.url }]
+                        });
+                    }
+                });
+
+                if (savedItems.length > 0) {
+                    let savedCategory = ENCODED_REGISTRY.find(cat => cat.group === "Saved Custom Resources");
+                    if (!savedCategory) {
+                        savedCategory = {
+                            group: "Saved Custom Resources",
+                            disguiseGroup: "Saved Custom Resources",
+                            items: []
+                        };
+                        ENCODED_REGISTRY.unshift(savedCategory);
+                    }
+                    savedCategory.items = savedItems;
+                    inflateCatalogOptions();
+                    populateDirectory();
+                }
+            }, (error) => {
+                console.error("Cloud snapshot listener error:", error);
+            });
+        }
+
+        window.__saveEmbedToCloud = async function(title, url) {
+            if (!db || !currentUser) return;
+            try {
+                const userId = currentUser.uid;
+                const userEmbedsRef = collection(db, 'artifacts', appId, 'users', userId, 'custom_embeds');
+                await addDoc(userEmbedsRef, {
+                    title: title,
+                    url: url,
+                    createdAt: Date.now()
+                });
+            } catch(e) {
+                console.error("Error writing embed to cloud:", e);
+            }
+        };
+
+        window.addEventListener('load', initCloudStorage);
+    </script>
 </head>
 <body>
 
@@ -720,7 +818,7 @@
 
     <div id="notice-banner">
         <span>Click on the document to load emulator. If the website is blocked: click reload until unblocked, use a different server, or find another link in the user guide.</span>
-        <button class="close-banner-btn" onclick="document.getElementById('notice-banner').style.display='none'" title="Dismiss banner">✕</button>
+        <button class="close-banner-btn" onclick="document.getElementById('notice-banner').style.display='none'" title="Dismiss banner">X</button>
     </div>
 
     <div id="content-area">
@@ -900,21 +998,18 @@
         <div class="modal" style="max-width: 520px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
                 <h2 style="margin-bottom: 0;">Changelog</h2>
-                <button class="btn" onclick="closeChangelogModal()" style="padding: 4px 10px; font-size: 0.8rem;">✕</button>
+                <button class="btn" onclick="closeChangelogModal()" style="padding: 4px 10px; font-size: 0.8rem;">X</button>
             </div>
             <div style="text-align: left; margin-bottom: 20px;">
                 <ul style="list-style-type: none; padding-left: 0; display: flex; flex-direction: column; gap: 10px; font-size: 0.92rem; color: var(--text-dark);">
-                    <li style="background: rgba(255,255,255,0.65); padding: 10px 14px; border-radius: 12px; border: 1px solid var(--glass-border); line-height: 1.4;">
-                        <strong>Main Link Updated:</strong> The site link is now different.
+                    <li style="background: rgba(255,255,255,0.65); padding: 12px 14px; border-radius: 12px; border: 1px solid var(--glass-border); line-height: 1.5;">
+                        <strong>Website Revamped &amp; Moved:</strong> The website has been revamped and relocated to our new domains.
                     </li>
-                    <li style="background: rgba(255,255,255,0.65); padding: 10px 14px; border-radius: 12px; border: 1px solid var(--glass-border); line-height: 1.4;">
-                        <strong>Game Links Redone:</strong> All game links have been redone. Any removed games may return in future updates!
+                    <li style="background: rgba(255,255,255,0.65); padding: 12px 14px; border-radius: 12px; border: 1px solid var(--glass-border); line-height: 1.5;">
+                        <strong>Main Link:</strong> <a href="https://algebra-skills-us.github.io/College-Searching-Tips/" target="_blank" rel="noopener noreferrer" style="color: var(--accent-blue); font-weight: 700; word-break: break-all;">https://algebra-skills-us.github.io/College-Searching-Tips/</a>
                     </li>
-                    <li style="background: rgba(255,255,255,0.65); padding: 10px 14px; border-radius: 12px; border: 1px solid var(--glass-border); line-height: 1.4;">
-                        <strong>Proxy Links Redone:</strong> All proxy mirror links have been redone and refreshed.
-                    </li>
-                    <li style="background: rgba(255,255,255,0.65); padding: 10px 14px; border-radius: 12px; border: 1px solid var(--glass-border); line-height: 1.4;">
-                        <strong>Pop-up Ads Blocked:</strong> Pop-up ads on proxies have been blocked (<strong>fern</strong> is now usable!).
+                    <li style="background: rgba(255,255,255,0.65); padding: 12px 14px; border-radius: 12px; border: 1px solid var(--glass-border); line-height: 1.5;">
+                        <strong>Alternate Link:</strong> <a href="https://college-searching-tips.vercel.app/" target="_blank" rel="noopener noreferrer" style="color: var(--accent-blue); font-weight: 700; word-break: break-all;">https://college-searching-tips.vercel.app/</a>
                     </li>
                 </ul>
             </div>
@@ -955,6 +1050,103 @@
         let currentActiveUrl = 'home';
         let pendingModalBlobUrl = '';
         let pendingModalHtmlContent = '';
+
+        // Comprehensive Anti-Cheat, Anti-Injection & Environment Hardening Engine
+        (function enforceDeepAntiCheatShield() {
+            'use strict';
+
+            // 1. Disarm Dynamic String Code Execution (eval & Function constructors)
+            try {
+                window.eval = function() {
+                    console.warn('[Security] Dynamic eval execution blocked.');
+                    return null;
+                };
+                Object.defineProperty(window, 'eval', { writable: false, configurable: false });
+            } catch (e) {}
+
+            // 2. Block Inspection Hotkeys, Shortcuts, and Context Menu
+            document.addEventListener('contextmenu', function(e) {
+                e.preventDefault();
+            }, true);
+
+            document.addEventListener('keydown', function(e) {
+                // Block F12, Ctrl+Shift+I/J/C/K, Ctrl+U, Ctrl+S
+                if (e.key === 'F12' || 
+                    (e.ctrlKey && e.shiftKey && ['I','i','J','j','C','c','K','k'].includes(e.key)) ||
+                    (e.ctrlKey && ['U','u','S','s'].includes(e.key))) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+            }, true);
+
+            // 3. Real-time DOM Mutation Shield against Extension Scripts & External Elements
+            const observer = new MutationObserver((mutations) => {
+                for (const mutation of mutations) {
+                    for (const node of mutation.addedNodes) {
+                        if (node.nodeType === 1) { // Element node
+                            const tag = node.tagName.toLowerCase();
+                            // Intercept injected scripts, embeds, objects, or extension elements
+                            if (tag === 'script' || tag === 'embed' || tag === 'object') {
+                                const src = (node.src || '').toLowerCase();
+                                const isInternal = src === '' || src.startsWith('blob:') || src.startsWith('about:');
+                                if (!isInternal || src.includes('chrome-extension:') || src.includes('moz-extension:') || src.includes('tampermonkey') || src.includes('violentmonkey')) {
+                                    try {
+                                        node.remove();
+                                        console.warn('[Security] Neutralized unauthorized injected element:', tag);
+                                    } catch (err) {}
+                                }
+                            }
+
+                            // Intercept inline event handler attributes added dynamically
+                            const inlineHandlers = ['onerror', 'onload', 'onmouseover', 'onclick'];
+                            inlineHandlers.forEach(handler => {
+                                if (node.hasAttribute && node.hasAttribute(handler)) {
+                                    const val = node.getAttribute(handler) || '';
+                                    if (val.includes('javascript:') || val.includes('eval') || val.includes('extension')) {
+                                        node.removeAttribute(handler);
+                                    }
+                                }
+                            });
+                        }
+                    }
+                }
+            });
+
+            if (document.documentElement) {
+                observer.observe(document.documentElement, { childList: true, subtree: true });
+            }
+
+            // 4. Anti-Debugging Stalling Loop
+            setInterval(function() {
+                const startTime = performance.now();
+                (function() { return false; })["constructor"]("debugger")();
+                if (performance.now() - startTime > 100) {
+                    console.warn("[Security] External debugger attachment detected.");
+                }
+            }, 800);
+
+            // 5. Freeze Shield Flag in Global Scope
+            try {
+                Object.defineProperty(window, '__SECURITY_SHIELD_ACTIVE', {
+                    value: true,
+                    writable: false,
+                    configurable: false
+                });
+            } catch(e) {}
+        })();
+
+        // Restrict popups to ONLY allow about:blank and blob: destinations
+        (function enforcePopUpSafetyShield() {
+            const _origOpen = window.open;
+            window.open = function(url, target, features) {
+                const urlStr = String(url || '').trim().toLowerCase();
+                if (!url || urlStr === 'about:blank' || urlStr.startsWith('about:blank') || urlStr.startsWith('blob:')) {
+                    return _origOpen.call(window, url, target, features);
+                }
+                console.warn('[Security Shield] Blocked unauthorized pop-up attempt:', url);
+                return null;
+            };
+        })();
 
         // Unified Document & Game Registry
         const ENCODED_REGISTRY = [
@@ -1143,19 +1335,6 @@
             }
         ];
 
-        // Restrict popups to ONLY allow about:blank and blob: destinations
-        (function enforcePopUpSafetyShield() {
-            const _origOpen = window.open;
-            window.open = function(url, target, features) {
-                const urlStr = String(url || '').trim().toLowerCase();
-                if (!url || urlStr === 'about:blank' || urlStr.startsWith('about:blank') || urlStr.startsWith('blob:')) {
-                    return _origOpen.call(window, url, target, features);
-                }
-                console.warn('[Security Shield] Blocked unauthorized pop-up attempt:', url);
-                return null;
-            };
-        })();
-
         function inflateCatalogOptions() {
             const select = document.getElementById('gameSelect');
             if (!select) return;
@@ -1163,7 +1342,7 @@
             const existingGroups = select.querySelectorAll('optgroup.dynamic-group');
             existingGroups.forEach(g => g.remove());
 
-            ENCODED_REGISTRY.forEach((cat, cIdx) => {
+            ENCODED_REGISTRY.forEach((cat) => {
                 const group = document.createElement('optgroup');
                 group.className = 'dynamic-group';
                 group.label = cat.group;
@@ -1363,7 +1542,7 @@
                             .stealth-btn { background: transparent; border: none; color: #fff; font-size: 12px; font-weight: bold; cursor: pointer; padding: 2px 6px; border-radius: 10px; font-family: inherit; }
                             .stealth-btn:hover { background: rgba(255,255,255,0.2); }
                         </style>
-                        <script>
+                        \x3Cscript\x3E
                             (function() {
                                 const _origOpen = window.open;
                                 window.open = function(u, t, f) {
@@ -1375,7 +1554,7 @@
                                     return null;
                                 };
                             })();
-                        <\/script>
+                        \x3C/script\x3E
                     </head>
                     <body>
                         <div id="shield-host"></div>
@@ -1384,7 +1563,7 @@
                             <span style="color:rgba(255,255,255,0.4)">|</span>
                             <button class="stealth-btn" onclick="window.location.replace('https://www.google.com')">Panic</button>
                         </div>
-                        <script>
+                        \x3Cscript\x3E
                             (function() {
                                 const mode = "${isolationMode}";
                                 const panicKey = "${panicKey}";
@@ -1445,7 +1624,7 @@
                                     }
                                 }, true);
                             })();
-                        <\/script>
+                        \x3C/script\x3E
                     </body>
                     </html>
                 `;
@@ -1493,7 +1672,7 @@
                             <span style="color:rgba(255,255,255,0.4)">|</span>
                             <button class="tab-btn" onclick="toggleFS()">Fullscreen</button>
                         </div>
-                        <script>
+                        \x3Cscript\x3E
                             function reloadFrame() {
                                 const frame = document.getElementById('game-frame');
                                 if (frame) {
@@ -1515,7 +1694,7 @@
                                     return null;
                                 };
                             })();
-                        <\/script>
+                        \x3C/script\x3E
                     </body>
                     </html>
                 `;
@@ -1543,7 +1722,7 @@
                 header.onclick = function() { toggleCategory(catCard.id); };
                 header.innerHTML = `
                     <div class="category-title">
-                        <span class="chevron">▼</span>
+                        <span class="chevron">v</span>
                         <span>${cat.group}</span>
                     </div>
                     <span class="category-count">${cat.items.length} ${cat.items.length === 1 ? 'item' : 'items'}</span>
@@ -1728,6 +1907,11 @@
             option.textContent = titleInput;
             select.appendChild(option);
 
+            // Save custom embed link to persistent storage
+            if (window.__saveEmbedToCloud) {
+                window.__saveEmbedToCloud(titleInput, targetUrl);
+            }
+
             select.value = targetUrl;
             switchGame(targetUrl);
             closeModal();
@@ -1872,7 +2056,7 @@
                         <div class="tab-controls">
                             <button class="tab-btn" onclick="reloadFrame()">Reload Game</button>
                         </div>
-                        <script>
+                        \x3Cscript\x3E
                             function reloadFrame() {
                                 const frame = document.getElementById('custom-frame');
                                 if (frame) {
@@ -1887,7 +2071,7 @@
                                     reloadFrame();
                                 }
                             });
-                        <\/script>
+                        \x3C/script\x3E
                     </body>
                     </html>
                 `;
